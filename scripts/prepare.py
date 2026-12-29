@@ -16,6 +16,9 @@ a.add_argument("--audio", action="store_true")
 a.add_argument("--frames", action="store_true")
 a.add_argument("--all", action="store_true")
 a.add_argument("--out", type=Path, default=Path("视频学习"))
+a.add_argument("--mode", choices=["fast", "standard", "precise"], default="precise")
+a.add_argument("--terms", default="", help="空格或逗号分隔的领域词")
+a.add_argument("--band", default="0.865,0.115", help="字幕顶部和高度比例")
 args = a.parse_args()
 yt = [
     "yt-dlp",
@@ -94,7 +97,7 @@ def process(info, local=None):
                 "-f",
                 fmt,
                 "-o",
-                str(root / "media.%(ext)s"),
+                str(root / ("video.%(ext)s" if "video" in fmt else "audio.%(ext)s")),
                 "--print",
                 "after_move:filepath",
                 "--",
@@ -131,22 +134,82 @@ def process(info, local=None):
                     f.unlink()
                 except (StopIteration, subprocess.CalledProcessError):
                     continue
-        if not file:
-            file = fetch("bestaudio/best")
-        rows = [
-            (s, e, " ".join(t.split())) for s, e, t in transcript(file) if t.strip()
-        ]
-        if not rows:
-            raise SystemExit("没有有效文字，请检查音频或使用 --audio")
         args.out.mkdir(parents=True, exist_ok=True)
         name = re.sub(r"[/\\:\x00-\x1f]", "_", title)[:55].strip(". ") or "视频"
         dest = Path(tempfile.mkdtemp(prefix=name + "-", dir=args.out))
+        import precision
+
+        words = precision.terms(title, args.terms)
+        subtitle = file if file and file.suffix.lower() == ".srt" else None
+        if subtitle and not local:
+            (dest / "平台字幕.srt").write_bytes(subtitle.read_bytes())
+        precise = args.mode == "precise" and not args.audio
+        video = None
+        if (precise or args.frames) and not (local and subtitle):
+            if local:
+                video = (
+                    local
+                    if run(
+                        "ffprobe",
+                        "-v",
+                        "error",
+                        "-select_streams",
+                        "v:0",
+                        "-show_entries",
+                        "stream=width",
+                        "-of",
+                        "csv=p=0",
+                        str(local),
+                    ).strip()
+                    else None
+                )
+            else:
+                try:
+                    video = fetch("bestvideo/best")
+                except subprocess.CalledProcessError:
+                    print("视频轨不可用，跳过画面分析")
+        if not file or (not local and args.mode != "fast"):
+            try:
+                file = fetch("bestaudio/best")
+            except subprocess.CalledProcessError:
+                if not subtitle:
+                    raise
+                file = subtitle
+        enhanced = args.mode != "fast" and file != subtitle
+        if enhanced:
+            numeric = precision.recognize(file, words, dest)
+            rows = [(stamp(s), stamp(e), t) for s, e, t in numeric]
+        else:
+            rows = [
+                (s, e, " ".join(t.split())) for s, e, t in transcript(file) if t.strip()
+            ]
+
+            def seconds(t):
+                h, m, s = t.replace(",", ".").split(":")
+                return int(h) * 3600 + int(m) * 60 + float(s)
+
+            numeric = [(seconds(s), seconds(e), t) for s, e, t in rows]
+        if not rows:
+            raise SystemExit("没有有效文字")
+        if precise and video:
+            try:
+                precision.vision(video, words, dest, args.band)
+            except (OSError, subprocess.CalledProcessError) as exc:
+                print("OCR 未完成", exc)
+                (dest / "OCR.tsv").unlink(missing_ok=True)
+        if args.mode != "fast":
+            precision.export(dest, precision.align(dest, numeric, words))
         info_out = {
             k: info.get(k) for k in ("title", "uploader", "duration", "chapters", "id")
         }
         info_out.update(
             url=url,
-            method="字幕" if file.suffix.lower() == ".srt" else "faster-whisper",
+            mode=args.mode,
+            terms=words,
+            ocr=(dest / "OCR.tsv").exists(),
+            method="MLX Whisper Large-v3 Turbo Q4"
+            if enhanced
+            else ("字幕" if file == subtitle else "faster-whisper"),
             segments=len(rows),
         )
         (dest / "来源.json").write_text(
@@ -159,11 +222,28 @@ def process(info, local=None):
             "".join(f"[{s[:-4]}] {t}\n" for s, e, t in rows)
         )
         print(dest.resolve(), flush=True)
-        if args.frames and (not local or local.suffix.lower() != ".srt"):
-            video = local or fetch("bestvideo[height<=1080]/best")
+        if video and (args.frames or precise):
             images = dest / "images"
             images.mkdir()
-            step = max(15, int((info.get("duration") or 0) / 60))
+            step = max(
+                15,
+                int(
+                    float(
+                        info.get("duration")
+                        or run(
+                            "ffprobe",
+                            "-v",
+                            "error",
+                            "-show_entries",
+                            "format=duration",
+                            "-of",
+                            "csv=p=0",
+                            str(video),
+                        )
+                    )
+                    / 60
+                ),
+            )
             run(
                 "ffmpeg",
                 "-loglevel",
@@ -180,7 +260,7 @@ def process(info, local=None):
                 "1",
                 "-frames:v",
                 "64",
-                str(images / "%06d.jpg"),
+                str(images / "%06d.png"),
             )
 
 

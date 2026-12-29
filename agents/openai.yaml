@@ -1,6 +1,6 @@
 interface:
-  display_name: "B 站视频学习笔记"
-  short_description: "提取 B 站字幕或本地转写，整理带时间索引、实例和复习题的中文学习文档"
-  default_prompt: "使用 $bilibili-learning 将这个 B 站链接整理成详细的中文学习笔记。"
+  display_name: "B 站视频学习笔记 V2.0"
+  short_description: "本地 GPU 中文转写、画面字幕交叉校对、原尺寸 PNG 截图与带时间索引的学习笔记"
+  default_prompt: "使用 $bilibili-learning 精准模式整理视频，交付校对稿和详细学习笔记。"
 policy:
   allow_implicit_invocation: true
