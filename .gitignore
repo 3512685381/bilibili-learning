@@ -1,0 +1,12 @@
+.DS_Store
+__pycache__/
+.venv/
+.ruff_cache/
+视频学习/
+*.bin
+*.part
+*.mp4
+*.mp3
+*.srt
+.env
+*cookies*.txt
