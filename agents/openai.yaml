@@ -1,6 +1,6 @@
 interface:
   display_name: "B 站视频学习笔记 V2.0"
   short_description: "本地 GPU 中文转写、画面字幕交叉校对、原尺寸 PNG 截图与带时间索引的学习笔记"
-  default_prompt: "使用 $bilibili-learning 精准模式整理视频，交付校对稿和详细学习笔记。"
+  default_prompt: "使用 $bilibili-learning 先让我选择快速、标准或精准模式，再整理视频。"
 policy:
   allow_implicit_invocation: true

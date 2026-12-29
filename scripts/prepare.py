@@ -16,10 +16,36 @@ a.add_argument("--audio", action="store_true")
 a.add_argument("--frames", action="store_true")
 a.add_argument("--all", action="store_true")
 a.add_argument("--out", type=Path, default=Path("视频学习"))
-a.add_argument("--mode", choices=["fast", "standard", "precise"], default="precise")
+a.add_argument(
+    "--mode", choices=["fast", "standard", "precise"], help="未指定时询问本次模式"
+)
 a.add_argument("--terms", default="", help="空格或逗号分隔的领域词")
 a.add_argument("--band", default="0.865,0.115", help="字幕顶部和高度比例")
 args = a.parse_args()
+if args.mode is None:
+    modes = {
+        "1": "fast",
+        "2": "standard",
+        "3": "precise",
+        "快速": "fast",
+        "标准": "standard",
+        "精准": "precise",
+    }
+    while not args.mode:
+        print(
+            "这次想用哪种解析模式？1 快速（优先字幕）  2 标准（GPU 转写）  3 精准（GPU + OCR + 截图）"
+        )
+        try:
+            choice = (
+                input("请选择 1 / 2 / 3 或模式名：")
+                .strip()
+                .lower()
+                .removesuffix("模式")
+            )
+        except EOFError:
+            a.error("未选择模式。非交互调用请指定 --mode fast、standard 或 precise")
+        args.mode = modes.get(choice, choice if choice in modes.values() else None)
+
 yt = [
     "yt-dlp",
     "--ignore-config",
